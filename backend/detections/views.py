@@ -13,6 +13,7 @@ from .services import analyze_image_and_log
 
 
 class ScanLogViewSet(viewsets.ModelViewSet):
+    permission_classes = [permissions.AllowAny]
     queryset = ScanLog.objects.select_related("camera").all().order_by("-scanned_at")
     serializer_class = ScanLogSerializer
 
