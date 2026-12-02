@@ -53,7 +53,7 @@ class ViolationViewSet(viewsets.ModelViewSet):
         return Response(self.get_serializer(violation).data)
 
 class DetectionAnalyzeViewSet(viewsets.GenericViewSet):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.AllowAny]
     parser_classes = [MultiPartParser, FormParser]
     serializer_class = DetectionAnalyzeRequestSerializer
 
