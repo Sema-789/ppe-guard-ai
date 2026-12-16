@@ -5,3 +5,12 @@ runs/detect/predict*
 runs/detect/thr*
 runs/detect/bax*
 runs/detect/val*
+__pycache__/
+*.py[cod]
+*$py.class
+backend/venv/
+backend/db.sqlite3
+backend/logs/
+.env
+frontend/node_modules/
+frontend/dist/
