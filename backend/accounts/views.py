@@ -96,3 +96,14 @@ class LoginView(APIView):
             {"user": _serialize_user(user)},
             status=status.HTTP_200_OK,
         )
+
+class LogoutView(APIView):
+    def post(self, request):
+        return Response({"detail": "Çıkış yapıldı."}, status=status.HTTP_200_OK)
+
+
+class MeView(APIView):
+    def get(self, request):
+        if not request.user or not request.user.is_authenticated:
+            return Response({"detail": "Kimlik doğrulanmadı."}, status=status.HTTP_401_UNAUTHORIZED)
+        return Response({"user": _serialize_user(request.user)}, status=status.HTTP_200_OK)
