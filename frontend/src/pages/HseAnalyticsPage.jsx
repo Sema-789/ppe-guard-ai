@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
+import api from "../api/client";
 
 const DAYS = [
   { idx: 1, label: "Pzt" },
@@ -11,6 +12,52 @@ const DAYS = [
   { idx: 6, label: "Cmt" },
   { idx: 0, label: "Paz" },
 ];
+
+function collectAllScansFromStorage() {
+  const rows = [];
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith("ppe_scan_logs")) continue;
+      const parsed = JSON.parse(localStorage.getItem(key) || "[]");
+      if (Array.isArray(parsed)) {
+        rows.push(...parsed);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return rows;
+}
+
+function normalizeScanItem(item, idx = 0) {
+  const approved = Boolean(
+    item?.is_compliant ?? item?.approved ?? item?.status === "İzin Verildi"
+  );
+  const dt = item?.scanned_at ? new Date(item.scanned_at) : null;
+
+  const date =
+    item?.date ||
+    (dt && !Number.isNaN(dt.getTime())
+      ? dt.toLocaleDateString("tr-TR").replaceAll("/", ".")
+      : "");
+
+  const equipmentSummary =
+    item?.equipment_summary ||
+    item?.equipmentSummary ||
+    (approved ? "Baret + Yelek" : "Baret ve Yelek Eksik");
+
+  const missing = Array.isArray(item?.missing) ? item.missing : [];
+
+  return {
+    id: item?.id ?? `${date}-${equipmentSummary}-${idx}`,
+    date,
+    approved,
+    status: item?.status || (approved ? "İzin Verildi" : "Reddedildi"),
+    equipmentSummary,
+    missing,
+  };
+}
 
 function parseDateObj(dateStr) {
   if (!dateStr || typeof dateStr !== "string") return new Date();
@@ -39,57 +86,87 @@ export default function HseAnalyticsPage() {
   });
 
   useEffect(() => {
-    let logs = [];
-    try {
-      logs = JSON.parse(localStorage.getItem("ppe_scan_logs") || "[]");
-    } catch {
-      logs = [];
+    let active = true;
+
+    function computeFromRows(rawRows) {
+      const uniqueRows = rawRows.filter(
+        (row, index, arr) =>
+          index === arr.findIndex((r) => String(r.id) === String(row.id))
+      );
+
+      const dailyMap = new Map(DAYS.map((d) => [d.idx, 0]));
+      let violations = 0;
+      let helmetMissing = 0;
+      let vestMissing = 0;
+
+      uniqueRows.forEach((item) => {
+        const isRejected = !(item.approved || item.status === "İzin Verildi");
+        if (isRejected) {
+          violations += 1;
+          const dt = parseDateObj(item.date);
+          const dayIdx = dt.getDay();
+          dailyMap.set(dayIdx, (dailyMap.get(dayIdx) || 0) + 1);
+
+          const missingList = Array.isArray(item.missing) ? item.missing : [];
+          const summary = String(item.equipmentSummary || "").toLowerCase();
+
+          const noHelmet =
+            missingList.includes("Baret") || summary.includes("baret");
+          const noVest =
+            missingList.includes("Yelek") || summary.includes("yelek");
+
+          if (noHelmet) helmetMissing += 1;
+          if (noVest) vestMissing += 1;
+        }
+      });
+
+      const missingTotal = helmetMissing + vestMissing;
+      const helmetPct =
+        missingTotal > 0 ? Math.round((helmetMissing / missingTotal) * 100) : 0;
+      const vestPct =
+        missingTotal > 0 ? Math.round((vestMissing / missingTotal) * 100) : 0;
+
+      if (!active) return;
+      setAnalytics({
+        totalScans: uniqueRows.length,
+        totalViolations: violations,
+        helmetMissingCount: helmetMissing,
+        vestMissingCount: vestMissing,
+        helmetPct,
+        vestPct,
+        dailyCounts: DAYS.map((d) => ({
+          ...d,
+          count: dailyMap.get(d.idx) || 0,
+        })),
+      });
     }
 
-    const dailyMap = new Map(DAYS.map((d) => [d.idx, 0]));
-    let violations = 0;
-    let helmetMissing = 0;
-    let vestMissing = 0;
+    async function loadAnalytics() {
+      const localRows = collectAllScansFromStorage().map((item, idx) =>
+        normalizeScanItem(item, idx)
+      );
+      computeFromRows(localRows);
 
-    logs.forEach((item) => {
-      const isRejected = !(item.approved || item.status === "İzin Verildi");
-      if (isRejected) {
-        violations += 1;
-        const dt = parseDateObj(item.date);
-        const dayIdx = dt.getDay();
-        dailyMap.set(dayIdx, (dailyMap.get(dayIdx) || 0) + 1);
-
-        const missingList = Array.isArray(item.missing) ? item.missing : [];
-        const summary = (item.equipmentSummary || "").toLowerCase();
-
-        const noHelmet =
-          missingList.includes("Baret") || summary.includes("baret");
-        const noVest =
-          missingList.includes("Yelek") || summary.includes("yelek");
-
-        if (noHelmet) helmetMissing += 1;
-        if (noVest) vestMissing += 1;
+      try {
+        const res = await api.get("/detections/scans/");
+        const remoteList = Array.isArray(res.data)
+          ? res.data
+          : Array.isArray(res.data?.results)
+          ? res.data.results
+          : [];
+        const remoteRows = remoteList.map((item, idx) =>
+          normalizeScanItem(item, idx)
+        );
+        computeFromRows([...remoteRows, ...localRows]);
+      } catch {
+        // Backend əlçatan deyilsə lokal qeydlər qalır
       }
-    });
+    }
 
-    const missingTotal = helmetMissing + vestMissing;
-    const helmetPct =
-      missingTotal > 0 ? Math.round((helmetMissing / missingTotal) * 100) : 0;
-    const vestPct =
-      missingTotal > 0 ? Math.round((vestMissing / missingTotal) * 100) : 0;
-
-    setAnalytics({
-      totalScans: logs.length,
-      totalViolations: violations,
-      helmetMissingCount: helmetMissing,
-      vestMissingCount: vestMissing,
-      helmetPct,
-      vestPct,
-      dailyCounts: DAYS.map((d) => ({
-        ...d,
-        count: dailyMap.get(d.idx) || 0,
-      })),
-    });
+    loadAnalytics();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const maxDaily = Math.max(
@@ -129,7 +206,7 @@ export default function HseAnalyticsPage() {
         </button>
 
         <p style={{ fontSize: 13, color: "#9ca3af", marginTop: 14 }}>
-          Analiz yalnız sizin gerçekleştirdiğiniz sınaq kayıtlarına göre hesaplanır (Toplam sınaq: {analytics.totalScans}, İhlal: {analytics.totalViolations}).
+          Analiz gerçek kontrol kayıtlarına göre hesaplanır (Toplam kontrol: {analytics.totalScans}, İhlal: {analytics.totalViolations}).
         </p>
 
         <div
@@ -140,7 +217,6 @@ export default function HseAnalyticsPage() {
             marginTop: 16,
           }}
         >
-          {/* Haftalık İhlal Eğilimi */}
           <div className="ppe-card">
             <h2 style={{ margin: "0 0 20px", fontSize: 16, fontWeight: 700 }}>
               Haftalık İhlal Eğilimi
@@ -193,7 +269,6 @@ export default function HseAnalyticsPage() {
             </div>
           </div>
 
-          {/* İhlal Türü Dağılımı */}
           <div
             className="ppe-card"
             style={{
@@ -242,6 +317,7 @@ export default function HseAnalyticsPage() {
                 justifyContent: "center",
                 gap: 20,
                 fontSize: 12,
+                flexWrap: "wrap",
               }}
             >
               <span style={{ color: "#10b981", fontWeight: 600 }}>

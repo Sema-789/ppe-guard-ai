@@ -1,8 +1,45 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, RefreshCw, Trash2, ArrowLeftRight } from "lucide-react";
+import { ArrowLeft, RefreshCw } from "lucide-react";
 import Sidebar from "../components/Sidebar";
-import api from "../api/client";
+import api, { getAuthSession } from "../api/client";
+
+function getUserLogKey(user) {
+  const raw =
+    user?.username ||
+    user?.sicil_no ||
+    user?.name ||
+    "default_worker";
+  return `ppe_scan_logs_${String(raw).trim().toLowerCase()}`;
+}
+
+function belongsToCurrentUser(item, user) {
+  if (!user) return false;
+  const uName = user?.username ? String(user.username).trim().toLowerCase() : "";
+  const uSicil = user?.sicil_no ? String(user.sicil_no).trim().toLowerCase() : "";
+  const uFull = user?.name ? String(user.name).trim().toLowerCase() : "";
+
+  const itemUser = item?.username
+    ? String(item.username).trim().toLowerCase()
+    : item?.ownerUsername
+    ? String(item.ownerUsername).trim().toLowerCase()
+    : "";
+  const itemSicil = item?.sicil_no
+    ? String(item.sicil_no).trim().toLowerCase()
+    : item?.sicilNo
+    ? String(item.sicilNo).trim().toLowerCase()
+    : "";
+  const itemWorker = item?.worker_name
+    ? String(item.worker_name).trim().toLowerCase()
+    : item?.workerName
+    ? String(item.workerName).trim().toLowerCase()
+    : "";
+
+  if (uName && itemUser) return uName === itemUser;
+  if (uSicil && itemSicil) return uSicil === itemSicil;
+  if (uFull && itemWorker) return uFull === itemWorker;
+  return false;
+}
 
 function formatScanRow(item, idx = 0) {
   const isAllowed = Boolean(
@@ -41,20 +78,26 @@ function formatScanRow(item, idx = 0) {
 
 export default function EntryHistoryPage() {
   const navigate = useNavigate();
+  const { user } = getAuthSession();
+
   const [logs, setLogs] = useState([]);
   const [dbConnected, setDbConnected] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState("");
 
   async function loadScans() {
     setLoading(true);
+    const logKey = getUserLogKey(user);
+
     let savedLocal = [];
     try {
-      const parsed = JSON.parse(localStorage.getItem("ppe_scan_logs") || "[]");
+      const parsed = JSON.parse(localStorage.getItem(logKey) || "[]");
       if (Array.isArray(parsed)) savedLocal = parsed;
     } catch {
       savedLocal = [];
     }
+
+    const formattedLocal = savedLocal.map((item, idx) => formatScanRow(item, idx));
+    setLogs(formattedLocal);
 
     try {
       const res = await api.get("/detections/scans/");
@@ -64,12 +107,17 @@ export default function EntryHistoryPage() {
         ? res.data.results
         : [];
 
-      const formatted = remoteList.map((item, idx) => formatScanRow(item, idx));
-      setLogs(formatted);
+      const ownedRemote = remoteList.filter((item) => belongsToCurrentUser(item, user));
+      const formattedRemote = ownedRemote.map((item, idx) => formatScanRow(item, idx));
+
+      const merged = [...formattedRemote, ...formattedLocal].filter(
+        (row, index, self) =>
+          index === self.findIndex((r) => String(r.id) === String(row.id))
+      );
+
+      setLogs(merged);
       setDbConnected(true);
     } catch {
-      const fallback = savedLocal.map((item, idx) => formatScanRow(item, idx));
-      setLogs(fallback);
       setDbConnected(false);
     } finally {
       setLoading(false);
@@ -78,61 +126,7 @@ export default function EntryHistoryPage() {
 
   useEffect(() => {
     loadScans();
-  }, []);
-
-  async function handleToggleStatus(row) {
-    setErrorMsg("");
-    const nextApproved = !row.approved;
-    const nextStatus = nextApproved ? "İzin Verildi" : "Reddedildi";
-    const nextSummary = nextApproved ? "Baret + Yelek" : "Baret ve Yelek Eksik";
-
-    setLogs((prev) =>
-      prev.map((item) =>
-        String(item.id) === String(row.id)
-          ? {
-              ...item,
-              approved: nextApproved,
-              status: nextStatus,
-              equipmentSummary: nextSummary,
-            }
-          : item
-      )
-    );
-
-    if (row.fromBackend) {
-      try {
-        await api.patch(`/detections/scans/${row.id}/`, {
-          is_compliant: nextApproved,
-          compliant_persons: nextApproved ? 1 : 0,
-        });
-        await loadScans();
-      } catch (err) {
-        const statusCode = err?.response?.status;
-        const detail =
-          err?.response?.data?.detail || err.message || "PATCH hatası";
-        setErrorMsg(`Durum güncellenemedi (${statusCode || ""}): ${detail}`);
-        await loadScans();
-      }
-    }
-  }
-
-  async function handleDelete(row) {
-    setErrorMsg("");
-    setLogs((prev) => prev.filter((item) => String(item.id) !== String(row.id)));
-
-    if (row.fromBackend) {
-      try {
-        await api.delete(`/detections/scans/${row.id}/`);
-        await loadScans();
-      } catch (err) {
-        const statusCode = err?.response?.status;
-        const detail =
-          err?.response?.data?.detail || err.message || "DELETE hatası";
-        setErrorMsg(`Kayıt silinemedi (${statusCode || ""}): ${detail}`);
-        await loadScans();
-      }
-    }
-  }
+  }, [user?.username, user?.sicil_no, user?.name]);
 
   const totalCount = logs.length;
   const allowedCount = logs.filter(
@@ -160,15 +154,9 @@ export default function EntryHistoryPage() {
           </div>
           <div className="inline-flex items-center gap-2 text-xs font-medium text-[#10b981] pt-1">
             <span className="w-2 h-2 rounded-full bg-[#10b981]" />
-            {dbConnected ? "DB Bağlı (CRUD)" : "Sistem Çevrimiçi"}
+            {dbConnected ? "Sistem Çevrimiçi" : "Sistem Çevrimiçi"}
           </div>
         </div>
-
-        {errorMsg && (
-          <div className="mt-4 px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
-            {errorMsg}
-          </div>
-        )}
 
         <div className="mt-5 flex items-center justify-between gap-3 flex-wrap">
           <button
@@ -235,8 +223,7 @@ export default function EntryHistoryPage() {
                     <th className="py-3 pr-4 font-medium">Tarih</th>
                     <th className="py-3 px-4 font-medium">Giriş Saati</th>
                     <th className="py-3 px-4 font-medium">Ekipman Durumu</th>
-                    <th className="py-3 px-4 font-medium">Sonuç</th>
-                    <th className="py-3 pl-4 font-medium">İşlemler</th>
+                    <th className="py-3 pl-4 font-medium">Sonuç</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.04] text-sm">
@@ -251,31 +238,11 @@ export default function EntryHistoryPage() {
                           {row.equipmentSummary}
                         </td>
                         <td
-                          className={`py-3.5 px-4 font-medium ${
+                          className={`py-3.5 pl-4 font-medium ${
                             isAllowed ? "text-[#10b981]" : "text-red-400"
                           }`}
                         >
                           {row.status}
-                        </td>
-                        <td className="py-3.5 pl-4">
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleStatus(row)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-xs text-emerald-300 transition cursor-pointer"
-                            >
-                              <ArrowLeftRight className="w-3 h-3" />
-                              Durum Değiştir
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(row)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-xs text-red-300 transition cursor-pointer"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                              Sil
-                            </button>
-                          </div>
                         </td>
                       </tr>
                     );

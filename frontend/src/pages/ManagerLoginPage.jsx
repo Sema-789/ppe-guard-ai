@@ -1,176 +1,414 @@
 import { useEffect, useState } from "react";
-import Sidebar from "../components/Sidebar";
+import { useNavigate } from "react-router-dom";
+import api, { clearAuthSession, saveAuthSession } from "../api/client";
 
-export default function ManagerOverviewPage() {
-  const [summary, setSummary] = useState({
-    totalScans: 0,
-    allowedCount: 0,
-    rejectedCount: 0,
-    complianceText: "%0",
-    recentScans: [],
-  });
+const USERS_STORAGE_KEY = "ppe_registered_users";
+
+function readLocalUsers() {
+  try {
+    return JSON.parse(localStorage.getItem(USERS_STORAGE_KEY) || "[]");
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalUser(newUser) {
+  try {
+    const users = readLocalUsers();
+    localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify([newUser, ...users]));
+  } catch {
+    // ignore storage error
+  }
+}
+
+export default function ManagerLoginPage() {
+  const navigate = useNavigate();
+
+  const [mode, setMode] = useState("login");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    let logs = [];
-    try {
-      logs = JSON.parse(localStorage.getItem("ppe_scan_logs") || "[]");
-    } catch {
-      logs = [];
-    }
-
-    const total = logs.length;
-    const allowed = logs.filter(
-      (item) => item.approved || item.status === "İzin Verildi"
-    ).length;
-    const rejected = total - allowed;
-
-    const rate =
-      total > 0
-        ? `%${((allowed / total) * 100).toFixed(1).replace(".", ",")}`
-        : "%0";
-
-    setSummary({
-      totalScans: total,
-      allowedCount: allowed,
-      rejectedCount: rejected,
-      complianceText: rate,
-      recentScans: logs.slice(0, 8),
-    });
+    clearAuthSession();
   }, []);
 
-  return (
-    <div className="ppe-shell">
-      <Sidebar mode="manager" />
+  async function handleRegister(e) {
+    e.preventDefault();
+    setError("");
 
-      <main className="ppe-main">
-        <div className="ppe-header-row">
-          <div>
-            <h1 className="ppe-title">Genel Bakış</h1>
-            <p className="ppe-subtitle">
-              PPE Guard AI / Güvenlik Yönetim Platformu
-            </p>
+    const cleanUser = username.trim();
+    if (!cleanUser || !password) {
+      setError("Lütfen kullanıcı adı ve şifre girin.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await api.post("/auth/register/", {
+        username: cleanUser,
+        password,
+        name: name.trim() || cleanUser,
+        role: "admin",
+      });
+      const created = res?.data?.user || {
+        username: cleanUser,
+        name: name.trim() || cleanUser,
+        role: "admin",
+      };
+      const finalUser = {
+        ...created,
+        role: "admin",
+        role_label: "Yönetici",
+      };
+
+      saveLocalUser({ ...finalUser, password });
+      saveAuthSession({
+        access: res?.data?.access || res?.data?.tokens?.access || null,
+        refresh: res?.data?.refresh || res?.data?.tokens?.refresh || null,
+        user: finalUser,
+        role: "admin",
+      });
+      navigate("/manager/overview", { replace: true });
+    } catch (err) {
+      const backendMsg = err?.response?.data?.detail;
+      if (backendMsg) {
+        setError(backendMsg);
+        setLoading(false);
+        return;
+      }
+
+      const localUsers = readLocalUsers();
+      if (
+        localUsers.some(
+          (u) => String(u.username || "").toLowerCase() === cleanUser.toLowerCase()
+        )
+      ) {
+        setError("Bu kullanıcı adı zaten kayıtlı.");
+        setLoading(false);
+        return;
+      }
+
+      const newUser = {
+        id: Date.now(),
+        username: cleanUser,
+        password,
+        name: name.trim() || cleanUser,
+        role: "admin",
+        role_label: "Yönetici",
+      };
+      saveLocalUser(newUser);
+      saveAuthSession({ user: newUser, role: "admin" });
+      navigate("/manager/overview", { replace: true });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleLogin(e) {
+    e.preventDefault();
+    setError("");
+
+    const cleanUser = username.trim();
+    if (!cleanUser || !password) {
+      setError("Kullanıcı adı ve şifre boş bırakılamaz.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await api.post("/auth/login/", {
+        username: cleanUser,
+        password,
+        role: "admin",
+      });
+      const loggedUser = res?.data?.user || {
+        username: cleanUser,
+        name: cleanUser,
+        role: "admin",
+      };
+
+      if (loggedUser.role && String(loggedUser.role).toLowerCase() !== "admin") {
+        setError("Bu hesap yönetici yetkisine sahip değil. Lütfen Çalışan Girişi ekranını kullanın.");
+        setLoading(false);
+        return;
+      }
+
+      const finalUser = {
+        ...loggedUser,
+        role: "admin",
+        role_label: "Yönetici",
+      };
+
+      saveAuthSession({
+        access: res?.data?.access || res?.data?.tokens?.access || null,
+        refresh: res?.data?.refresh || res?.data?.tokens?.refresh || null,
+        user: finalUser,
+        role: "admin",
+      });
+      navigate("/manager/overview", { replace: true });
+    } catch (err) {
+      const backendMsg = err?.response?.data?.detail;
+      if (backendMsg) {
+        setError(backendMsg);
+        setLoading(false);
+        return;
+      }
+
+      const localUsers = readLocalUsers();
+      const matched = localUsers.find(
+        (u) =>
+          String(u.username || "").toLowerCase() === cleanUser.toLowerCase() &&
+          u.password === password
+      );
+
+      if (!matched) {
+        setError(
+          "Kullanıcı adı veya şifre hatalı. Yeniyseniz 'Kaydol' sekmesinden kayıt olun."
+        );
+      } else if (String(matched.role || "").toLowerCase() !== "admin") {
+        setError(
+          "Bu hesap çalışan hesabıdır. Yönetici paneline giriş yapılamaz."
+        );
+      } else {
+        saveAuthSession({
+          user: { ...matched, role: "admin", role_label: "Yönetici" },
+          role: "admin",
+        });
+        navigate("/manager/overview", { replace: true });
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div
+      style={{
+        minHeight: "100vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "#0b111a",
+        color: "#f3f4f6",
+        padding: 20,
+      }}
+    >
+      <div
+        style={{
+          width: "100%",
+          maxWidth: 420,
+          background: "#111827",
+          border: "1px solid rgba(255,255,255,0.08)",
+          borderRadius: 16,
+          padding: 28,
+        }}
+      >
+        <div style={{ marginBottom: 20 }}>
+          <div
+            style={{
+              fontSize: 12,
+              fontWeight: 700,
+              color: "#10b981",
+              letterSpacing: "0.06em",
+            }}
+          >
+            PPE GUARD AI • YÖNETİCİ
           </div>
-          <div className="ppe-online">
-            <span className="ppe-online-dot" />
-            Sistem Çevrimiçi
-          </div>
+          <h1 style={{ margin: "6px 0 4px", fontSize: 22, fontWeight: 700 }}>
+            {mode === "login" ? "Yönetici Girişi" : "Yönetici Kaydı"}
+          </h1>
+          <p style={{ margin: 0, fontSize: 13, color: "#9ca3af" }}>
+            {mode === "login"
+              ? "Yönetici kullanıcı adı ve şifrenizle giriş yapın."
+              : "Kaydolun ve yönetici paneline geçin."}
+          </p>
         </div>
 
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-            gap: 18,
-            marginTop: 24,
+            gridTemplateColumns: "1fr 1fr",
+            gap: 8,
+            marginBottom: 18,
           }}
         >
-          <div className="ppe-card">
-            <div style={{ fontSize: 12, color: "#9ca3af" }}>Toplam Tarama</div>
-            <div style={{ fontSize: 30, fontWeight: 700, marginTop: 8 }}>
-              {summary.totalScans}
-            </div>
-            <div style={{ fontSize: 12, color: "#10b981", marginTop: 8 }}>
-              Yapılan sınaq sayı
-            </div>
-          </div>
-
-          <div className="ppe-card">
-            <div style={{ fontSize: 12, color: "#9ca3af" }}>Uyumluluk Oranı</div>
-            <div style={{ fontSize: 30, fontWeight: 700, marginTop: 8 }}>
-              {summary.complianceText}
-            </div>
-            <div style={{ fontSize: 12, color: "#10b981", marginTop: 8 }}>
-              İzin verilen: {summary.allowedCount} / {summary.totalScans}
-            </div>
-          </div>
-
-          <div className="ppe-card">
-            <div style={{ fontSize: 12, color: "#9ca3af" }}>Reddedilen / İhlal</div>
-            <div style={{ fontSize: 30, fontWeight: 700, marginTop: 8 }}>
-              {summary.rejectedCount}
-            </div>
-            <div
-              style={{
-                fontSize: 12,
-                color: summary.rejectedCount > 0 ? "#f87171" : "#9ca3af",
-                marginTop: 8,
-              }}
-            >
-              Ekipman eksikliği nedeniyle reddedilen
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setMode("login");
+              setError("");
+            }}
+            style={{
+              padding: "9px 12px",
+              borderRadius: 10,
+              border:
+                mode === "login"
+                  ? "1px solid #10b981"
+                  : "1px solid rgba(255,255,255,0.1)",
+              background:
+                mode === "login" ? "rgba(16,185,129,0.16)" : "#172030",
+              color: mode === "login" ? "#34d399" : "#9ca3af",
+              fontWeight: 600,
+              fontSize: 13,
+              cursor: "pointer",
+            }}
+          >
+            Giriş Yap
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode("register");
+              setError("");
+            }}
+            style={{
+              padding: "9px 12px",
+              borderRadius: 10,
+              border:
+                mode === "register"
+                  ? "1px solid #10b981"
+                  : "1px solid rgba(255,255,255,0.1)",
+              background:
+                mode === "register" ? "rgba(16,185,129,0.16)" : "#172030",
+              color: mode === "register" ? "#34d399" : "#9ca3af",
+              fontWeight: 600,
+              fontSize: 13,
+              cursor: "pointer",
+            }}
+          >
+            Kaydol
+          </button>
         </div>
 
-        <div className="ppe-card" style={{ marginTop: 22 }}>
-          <h2 style={{ margin: "0 0 16px", fontSize: 16, fontWeight: 700 }}>
-            Son Sınaq Kayıtları
-          </h2>
-
-          {summary.recentScans.length === 0 ? (
-            <p style={{ fontSize: 13, color: "#9ca3af", margin: 0 }}>
-              Hələ heç bir sınaq edilməyib. Canlı Kontrol səhifəsindən yoxlama edəndə nəticələr burada görünəcək.
-            </p>
-          ) : (
-            <div style={{ overflowX: "auto" }}>
-              <table
+        <form onSubmit={mode === "login" ? handleLogin : handleRegister} autoComplete="off">
+          {mode === "register" && (
+            <div style={{ marginBottom: 12 }}>
+              <label
                 style={{
-                  width: "100%",
-                  borderCollapse: "collapse",
-                  fontSize: 13,
-                  textAlign: "left",
+                  display: "block",
+                  fontSize: 12,
+                  color: "#d1d5db",
+                  marginBottom: 5,
                 }}
               >
-                <thead>
-                  <tr
-                    style={{
-                      borderBottom: "1px solid rgba(255,255,255,0.08)",
-                      color: "#9ca3af",
-                      fontSize: 12,
-                    }}
-                  >
-                    <th style={{ padding: "10px 12px 10px 0" }}>Tarih</th>
-                    <th style={{ padding: "10px 12px" }}>Saat</th>
-                    <th style={{ padding: "10px 12px" }}>Personel</th>
-                    <th style={{ padding: "10px 12px" }}>Ekipman</th>
-                    <th style={{ padding: "10px 0 10px 12px" }}>Sonuç</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {summary.recentScans.map((row) => {
-                    const ok = row.approved || row.status === "İzin Verildi";
-                    return (
-                      <tr
-                        key={row.id}
-                        style={{
-                          borderBottom: "1px solid rgba(255,255,255,0.05)",
-                        }}
-                      >
-                        <td style={{ padding: "12px 12px 12px 0" }}>{row.date}</td>
-                        <td style={{ padding: "12px" }}>{row.time}</td>
-                        <td style={{ padding: "12px" }}>
-                          {row.workerName || "Ahmet Yılmaz"}
-                        </td>
-                        <td style={{ padding: "12px" }}>
-                          {row.equipmentSummary}
-                        </td>
-                        <td
-                          style={{
-                            padding: "12px 0 12px 12px",
-                            fontWeight: 600,
-                            color: ok ? "#10b981" : "#f87171",
-                          }}
-                        >
-                          {row.status}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                Ad Soyad
+              </label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Örn: Mehmet Demir"
+                autoComplete="off"
+                style={{
+                  width: "100%",
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  border: "1px solid rgba(255,255,255,0.12)",
+                  background: "#0b111a",
+                  color: "#fff",
+                  fontSize: 13,
+                  boxSizing: "border-box",
+                }}
+              />
             </div>
           )}
-        </div>
-      </main>
+
+          <div style={{ marginBottom: 12 }}>
+            <label
+              style={{
+                display: "block",
+                fontSize: 12,
+                color: "#d1d5db",
+                marginBottom: 5,
+              }}
+            >
+              Kullanıcı Adı
+            </label>
+            <input
+              type="text"
+              required
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="yonetici_adi"
+              autoComplete="off"
+              style={{
+                width: "100%",
+                padding: "10px 12px",
+                borderRadius: 10,
+                border: "1px solid rgba(255,255,255,0.12)",
+                background: "#0b111a",
+                color: "#fff",
+                fontSize: 13,
+                boxSizing: "border-box",
+              }}
+            />
+          </div>
+
+          <div style={{ marginBottom: 16 }}>
+            <label
+              style={{
+                display: "block",
+                fontSize: 12,
+                color: "#d1d5db",
+                marginBottom: 5,
+              }}
+            >
+              Şifre
+            </label>
+            <input
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              autoComplete="new-password"
+              style={{
+                width: "100%",
+                padding: "10px 12px",
+                borderRadius: 10,
+                border: "1px solid rgba(255,255,255,0.12)",
+                background: "#0b111a",
+                color: "#fff",
+                fontSize: 13,
+                boxSizing: "border-box",
+              }}
+            />
+          </div>
+
+          {error && (
+            <div
+              style={{
+                padding: "10px 12px",
+                borderRadius: 10,
+                background: "#2f1117",
+                border: "1px solid rgba(239,68,68,0.4)",
+                color: "#fca5a5",
+                fontSize: 12,
+                marginBottom: 14,
+              }}
+            >
+              {error}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="ppe-btn-green"
+            style={{ width: "100%" }}
+          >
+            {loading
+              ? "İşleniyor..."
+              : mode === "login"
+              ? "Giriş Yap"
+              : "Kaydol ve Devam Et"}
+          </button>
+        </form>
+      </div>
     </div>
   );
 }

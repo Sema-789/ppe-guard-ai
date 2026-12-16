@@ -4,7 +4,7 @@ import { clearAuthSession, getAuthSession } from "../api/client";
 export default function Sidebar({ mode = "worker" }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user } = getAuthSession();
+  const { user, role } = getAuthSession();
 
   const workerItems = [
     { label: "Canlı Kontrol", path: "/worker/live" },
@@ -20,14 +20,21 @@ export default function Sidebar({ mode = "worker" }) {
 
   const items = mode === "manager" ? managerItems : workerItems;
   const sectionTitle = mode === "manager" ? "YÖNETİM" : "ÇALIŞAN ALANI";
+
+  const activeRole = String(user?.role || role || "").toLowerCase();
+  const roleMatchesMode =
+    (mode === "manager" && activeRole === "admin") ||
+    (mode === "worker" && activeRole === "worker");
+
   const displayName =
-    user?.name || (mode === "manager" ? "Ayşe Yılmaz" : "Ahmet Yılmaz");
+    (roleMatchesMode && (user?.name || user?.username)) ||
+    (mode === "manager" ? "Yönetici" : "Çalışan");
   const displayRole =
-    user?.role_label || (mode === "manager" ? "Yönetici" : "Saha Personeli");
+    mode === "manager" ? "Yönetici" : "Saha Personeli";
 
   function handleLogout() {
     clearAuthSession();
-    navigate("/");
+    navigate("/", { replace: true });
   }
 
   return (
