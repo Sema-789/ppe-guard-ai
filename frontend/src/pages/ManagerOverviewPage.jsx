@@ -19,6 +19,20 @@ function collectAllLocalScans() {
   return collected;
 }
 
+function parseScanTimestamp(row) {
+  const [d, m, y] = String(row?.date || "").split(".");
+  const [hh = "00", mm = "00"] = String(row?.time || "").split(":");
+  if (!y || !m || !d) return 0;
+  const ts = new Date(
+    Number(y),
+    Number(m) - 1,
+    Number(d),
+    Number(hh),
+    Number(mm)
+  ).getTime();
+  return Number.isNaN(ts) ? 0 : ts;
+}
+
 function normalizeScan(item, idx = 0) {
   const approved = Boolean(
     item?.is_compliant ?? item?.approved ?? item?.status === "İzin Verildi"
@@ -44,10 +58,7 @@ function normalizeScan(item, idx = 0) {
     item?.username ||
     "Kayıtsız İşçi";
 
-  const sicilNo =
-    item?.sicil_no ||
-    item?.sicilNo ||
-    "—";
+  const sicilNo = item?.sicil_no || item?.sicilNo || "—";
 
   const equipmentSummary =
     item?.equipment_summary ||
@@ -124,8 +135,19 @@ export default function ManagerOverviewPage() {
     const rateNum = total > 0 ? (allowed / total) * 100 : 0;
     const rateText = `%${rateNum.toFixed(1).replace(".", ",")}`;
 
+    const sortedScans = [...scans].sort((a, b) => {
+      const diff = parseScanTimestamp(a) - parseScanTimestamp(b);
+      if (diff !== 0) return diff;
+      const numA = Number(a.id);
+      const numB = Number(b.id);
+      if (!Number.isNaN(numA) && !Number.isNaN(numB)) {
+        return numA - numB;
+      }
+      return 0;
+    });
+
     const workerMap = new Map();
-    scans.forEach((s) => {
+    sortedScans.forEach((s) => {
       const key = `${String(s.sicilNo).toLowerCase()}|${String(
         s.workerName
       ).toLowerCase()}`;
@@ -159,14 +181,14 @@ export default function ManagerOverviewPage() {
 
     // Tarix üzrə real analiz sayı (son 6 tarix)
     const byDateMap = new Map();
-    scans.forEach((s) => {
+    sortedScans.forEach((s) => {
       const d = s.date || "—";
       const cur = byDateMap.get(d) || { date: d, allowed: 0, rejected: 0 };
       if (s.approved) cur.allowed += 1;
       else cur.rejected += 1;
       byDateMap.set(d, cur);
     });
-    const dailySeries = Array.from(byDateMap.values()).slice(0, 6).reverse();
+    const dailySeries = Array.from(byDateMap.values()).slice(-6);
 
     return {
       total,
