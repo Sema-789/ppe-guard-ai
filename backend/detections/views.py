@@ -72,7 +72,9 @@ class DetectionAnalyzeViewSet(viewsets.GenericViewSet):
                 "model_used": result["model_used"],
                 "scan": ScanLogSerializer(result["scan"]).data,
                 "violations": ViolationSerializer(result["violations"], many=True).data,
+                "boxes": result.get("boxes", []),
             },
             status=status.HTTP_201_CREATED,
         )
+        
 

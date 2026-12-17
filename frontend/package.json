@@ -10,6 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@mediapipe/face_detection": "^0.4.1646425229",
     "axios": "^1.21.1",
     "lucide-react": "^1.83.0",
     "react": "^19.3.1",
