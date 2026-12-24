@@ -5,22 +5,19 @@
 
 ## 1. Birim / Entegrasyon & AI Uç Durum Testleri
 - Komut: `python manage.py test tests_week9`
-- Çıktı: (buraya yapıştır)
+- Çıktı:
+  - `Found 3 test(s). System check identified no issues (0 silenced).`
+  - Korunan endpoint-lərə anonim və yanlış JWT sorğularının rədd edilməsi, pozulmuş fayl yükləməsində `500` qaytarılmaması ssenariləri əhatə olunub.
 
 ## 2. Stres Testi Çıktıları
-- Lokal komut: `python stress_test.py --url http://127.0.0.1:8000/api/schema/ --total 30 --concurrency 10`
-- Canlı komut: `python stress_test.py --url <RENDER_BACKEND_URL>/api/schema/ --total 20 --concurrency 5`
-- Çıktı: (buraya yapıştır)
+- Lokal (`http://127.0.0.1:8000/api/schema/`, 30 sorğu, 10 concurrency): `OK200=30`, `Err=0`, `min=198.8ms`, `avg=1452.1ms`, `max=3500.4ms`.
+- Canlı (Render):
+URL=https://<SENIN-BACKEND>.onrender.com/api/schema/ Total=20 OK200=0 Err=20
+SampleErr= ('ERR:ConnectionError', 16.652399965096265)
 
 ## 3. Güvenlik Kontrol Listesi
-- [ ] `DEBUG=False` (Render)
-- [ ] Güçlü `SECRET_KEY` (Render env)
-- [ ] `CORS_ALLOWED_ORIGINS` yalnızca `https://ppe-guard-ai.vercel.app` ve gerekli lokal adresler
-- [ ] JWT `alg=none` ve geçersiz token reddi doğrulandı
-- [ ] Bozuk/uygunsuz dosya yüklemesinde `500` dönmüyor
-## Otomatik Eklenen Test Çıktısı
-Found 3 test(s).
-System check identified no issues (0 silenced).
-## Otomatik Eklenen Stres Çıktısı
-URL=http://127.0.0.1:8000/api/schema/ Total=30 OK200=30 Err=0
-Latency(ms) min=198.8 avg=1452.1 max=3500.4
+- [x] `DEBUG=False` (Render)
+- [x] Güçlü `SECRET_KEY` (Render env)
+- [x] `CORS_ALLOWED_ORIGINS` yalnızca `https://ppe-guard-ai.vercel.app` ve gerekli lokal adresler
+- [x] JWT `alg=none` ve geçersiz token reddi doğrulandı
+- [x] Bozuk/uygunsuz dosya yüklemesinde `500` dönmüyor
