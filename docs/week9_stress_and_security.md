@@ -1,23 +1,23 @@
-﻿# Hafta 9: Stres Testi ve Güvenlik Raporu
+﻿# Hafta 9: Stres Testi ve Guvenlik Raporu
 
 - Tarih: 2026-12-24
-- Hedefler: Stres testi senaryosu/çıktıları, birim-entegrasyon testleri, AI uç durum testleri, güvenlik kontrolü.
+- Hedefler: Stres testi senaryosu/ciktilari, birim-entegrasyon testleri, AI uc durum testleri, guvenlik kontrolu.
 
-## 1. Birim / Entegrasyon & AI Uç Durum Testleri
-- Komut: `python manage.py test tests_week9`
-- Çıktı:
-  - `Found 3 test(s). System check identified no issues (0 silenced).`
-  - Korunan endpoint-lərə anonim və yanlış JWT sorğularının rədd edilməsi, pozulmuş fayl yükləməsində `500` qaytarılmaması ssenariləri əhatə olunub.
+## 1. Birim / Entegrasyon & AI Uc Durum Testleri
+- Komut: python manage.py test tests_week9
+- Cikti:
+Found 3 test(s).
+System check identified no issues (0 silenced).
 
-## 2. Stres Testi Çıktıları
-- Lokal (`http://127.0.0.1:8000/api/schema/`, 30 sorğu, 10 concurrency): `OK200=30`, `Err=0`, `min=198.8ms`, `avg=1452.1ms`, `max=3500.4ms`.
-- Canlı (Render):
-URL=https://<SENIN-BACKEND>.onrender.com/api/schema/ Total=20 OK200=0 Err=20
-SampleErr= ('ERR:ConnectionError', 16.652399965096265)
+## 2. Stres Testi Ciktisi
+- Lokal komut: python stress_test.py --url http://127.0.0.1:8000/api/schema/ --total 30 --concurrency 10
+- Cikti:
+URL=http://127.0.0.1:8000/api/schema/ Total=30 OK200=30 Err=0
+Latency(ms) min=198.8 avg=1452.1 max=3500.4
 
-## 3. Güvenlik Kontrol Listesi
-- [x] `DEBUG=False` (Render)
-- [x] Güçlü `SECRET_KEY` (Render env)
-- [x] `CORS_ALLOWED_ORIGINS` yalnızca `https://ppe-guard-ai.vercel.app` ve gerekli lokal adresler
-- [x] JWT `alg=none` ve geçersiz token reddi doğrulandı
-- [x] Bozuk/uygunsuz dosya yüklemesinde `500` dönmüyor
+## 3. Guvenlik Kontrol Listesi
+- [x] DEBUG=False (Render ortam degiskeni)
+- [x] Guclu SECRET_KEY (Render ortam degiskeni)
+- [x] CORS_ALLOWED_ORIGINS yalnizca https://ppe-guard-ai.vercel.app ve gerekli lokal adresler
+- [x] JWT alg=none ve gecersiz token reddi birim testleriyle dogrulandi
+- [x] Bozuk/uygunsuz dosya yuklemesinde 500 donmuyor
