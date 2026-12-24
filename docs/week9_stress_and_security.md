@@ -18,3 +18,9 @@
 - [ ] `CORS_ALLOWED_ORIGINS` yalnızca `https://ppe-guard-ai.vercel.app` ve gerekli lokal adresler
 - [ ] JWT `alg=none` ve geçersiz token reddi doğrulandı
 - [ ] Bozuk/uygunsuz dosya yüklemesinde `500` dönmüyor
+## Otomatik Eklenen Test Çıktısı
+Found 3 test(s).
+System check identified no issues (0 silenced).
+## Otomatik Eklenen Stres Çıktısı
+URL=http://127.0.0.1:8000/api/schema/ Total=30 OK200=30 Err=0
+Latency(ms) min=198.8 avg=1452.1 max=3500.4
