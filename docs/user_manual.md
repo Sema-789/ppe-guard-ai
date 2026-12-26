@@ -34,7 +34,7 @@
 - Backend: `cd backend`, sanal ortami aktif edin, `python manage.py migrate`, `python manage.py runserver`.
 - Frontend: `cd frontend`, `npm install`, `npm run dev`.
 
-## 7. Sik Karsilasilan Sorunlar
+## 7.Karsilasilan Sorunlar
 - **401 Unauthorized:** Token suresi dolmus olabilir; yeniden giris yapin veya `refresh` akisini kontrol edin.
 - **403 Forbidden:** Kullanici rolunun ilgili kaynak icin yetkisi yoktur.
 - **CORS hatasi:** Frontend adresinin `CORS_ALLOWED_ORIGINS` listesinde oldugunu dogrulayin.
